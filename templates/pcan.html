@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PCAN Configuration</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+    <style>
+        .pcan-container {
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        .pcan-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .pcan-card {
+            background: #2d2d2d;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        }
+        .pcan-card h2 {
+            color: #00aaff;
+            margin-top: 0;
+            border-bottom: 2px solid #00aaff;
+            padding-bottom: 10px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        .form-group label {
+            display: block;
+            color: #f0f0f0;
+            margin-bottom: 5px;
+            font-weight: 500;
+        }
+        .form-group select,
+        .form-group input {
+            width: 100%;
+            padding: 10px;
+            background: #1a1a1a;
+            border: 1px solid #444;
+            border-radius: 4px;
+            color: #f0f0f0;
+            font-size: 14px;
+        }
+        .form-group select:focus,
+        .form-group input:focus {
+            outline: none;
+            border-color: #00aaff;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+        .btn-primary {
+            background: #00aaff;
+            color: white;
+        }
+        .btn-primary:hover {
+            background: #0088cc;
+        }
+        .btn-danger {
+            background: #ff4444;
+            color: white;
+        }
+        .btn-danger:hover {
+            background: #cc0000;
+        }
+        .btn-success {
+            background: #4caf50;
+            color: white;
+        }
+        .btn-success:hover {
+            background: #45a049;
+        }
+        .btn-secondary {
+            background: #666;
+            color: white;
+        }
+        .btn-secondary:hover {
+            background: #555;
+        }
+        .status-box {
+            background: #1a1a1a;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 15px;
+            border-left: 4px solid #00aaff;
+        }
+        .status-box pre {
+            margin: 0;
+            color: #f0f0f0;
+            font-size: 12px;
+            white-space: pre-wrap;
+        }
+        .messages-container {
+            max-height: 400px;
+            overflow-y: auto;
+            background: #1a1a1a;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 15px;
+        }
+        .message-item {
+            background: #2d2d2d;
+            padding: 10px;
+            margin-bottom: 8px;
+            border-radius: 4px;
+            border-left: 3px solid #4caf50;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        .message-header {
+            color: #00aaff;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .message-data {
+            color: #f0f0f0;
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        .status-connected {
+            background: #4caf50;
+        }
+        .status-disconnected {
+            background: #ff4444;
+        }
+        .full-width {
+            grid-column: 1 / -1;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const API_BASE = 'http://127.0.0.1:5000';
+
+        function PCANConfig() {
+            const [channel, setChannel] = useState('PCAN_USBBUS1');
+            const [bitrate, setBitrate] = useState('500k');
+            const [status, setStatus] = useState(null);
+            const [frameId, setFrameId] = useState('0x123');
+            const [frameData, setFrameData] = useState('11,22,33,44,55,66,77,88');
+            const [messages, setMessages] = useState([]);
+            const [autoRead, setAutoRead] = useState(false);
+
+            const fetchStatus = async () => {
+                try {
+                    const response = await fetch(`${API_BASE}/pcan/status`);
+                    const data = await response.json();
+                    setStatus(data);
+                } catch (error) {
+                    console.error('Status fetch error:', error);
+                }
+            };
+
+            useEffect(() => {
+                fetchStatus();
+            }, []);
+
+            useEffect(() => {
+                let interval;
+                if (autoRead && status?.connected) {
+                    interval = setInterval(async () => {
+                        await handleRead();
+                    }, 1000);
+                }
+                return () => clearInterval(interval);
+            }, [autoRead, status?.connected]);
+
+            const handleInit = async () => {
+                try {
+                    const response = await fetch(`${API_BASE}/pcan/init`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ channel, bitrate })
+                    });
+                    const data = await response.json();
+                    alert(data.message || 'Initialized');
+                    fetchStatus();
+                } catch (error) {
+                    alert('Error: ' + error.message);
+                }
+            };
+
+            const handleUninit = async () => {
+                try {
+                    setAutoRead(false);
+                    const response = await fetch(`${API_BASE}/pcan/uninit`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' }
+                    });
+                    const data = await response.json();
+                    alert(data.message || 'Uninitialized');
+                    fetchStatus();
+                    setMessages([]);
+                } catch (error) {
+                    alert('Error: ' + error.message);
+                }
+            };
+
+            const handleSend = async () => {
+                try {
+                    const response = await fetch(`${API_BASE}/pcan/send`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: frameId, data: frameData })
+                    });
+                    const data = await response.json();
+                    if (data.status === 'success') {
+                        alert('Frame sent successfully');
+                    } else {
+                        alert('Error: ' + data.message);
+                    }
+                } catch (error) {
+                    alert('Error: ' + error.message);
+                }
+            };
+
+            const handleRead = async () => {
+                try {
+                    const response = await fetch(`${API_BASE}/pcan/read?count=10`);
+                    const data = await response.json();
+                    if (data.status === 'success' && data.messages.length > 0) {
+                        setMessages(prev => [...data.messages.reverse(), ...prev].slice(0, 100));
+                    }
+                } catch (error) {
+                    console.error('Read error:', error);
+                }
+            };
+
+            const clearMessages = () => {
+                setMessages([]);
+            };
+
+            return (
+                <div className="pcan-container">
+                    <h1 style={{color: '#00aaff', textAlign: 'center'}}>
+                        PCAN Configuration & Monitor
+                    </h1>
+
+                    <div className="pcan-grid">
+                        {/* Configuration Card */}
+                        <div className="pcan-card">
+                            <h2>🔧 Connection Settings</h2>
+                            <div className="form-group">
+                                <label>Channel</label>
+                                <select value={channel} onChange={(e) => setChannel(e.target.value)}>
+                                    <option value="PCAN_USBBUS1">PCAN-USB Bus 1</option>
+                                    <option value="PCAN_USBBUS2">PCAN-USB Bus 2</option>
+                                    <option value="PCAN_PCIBUS1">PCAN-PCI Bus 1</option>
+                                </select>
+                            </div>
+                            <div className="form-group">
+                                <label>Bitrate</label>
+                                <select value={bitrate} onChange={(e) => setBitrate(e.target.value)}>
+                                    <option value="125k">125 kBit/s</option>
+                                    <option value="250k">250 kBit/s</option>
+                                    <option value="500k">500 kBit/s</option>
+                                    <option value="1m">1 MBit/s</option>
+                                </select>
+                            </div>
+                            <div className="btn-group">
+                                <button className="btn btn-primary" onClick={handleInit}>
+                                    Initialize
+                                </button>
+                                <button className="btn btn-danger" onClick={handleUninit}>
+                                    Uninitialize
+                                </button>
+                                <button className="btn btn-secondary" onClick={fetchStatus}>
+                                    Refresh Status
+                                </button>
+                            </div>
+                            <div className="status-box">
+                                <strong>Status:</strong>
+                                <pre>{JSON.stringify(status, null, 2)}</pre>
+                            </div>
+                        </div>
+
+                        {/* Send Frame Card */}
+                        <div className="pcan-card">
+                            <h2>📤 Send CAN Frame</h2>
+                            <div className="form-group">
+                                <label>Frame ID (hex or decimal)</label>
+                                <input 
+                                    type="text" 
+                                    value={frameId} 
+                                    onChange={(e) => setFrameId(e.target.value)}
+                                    placeholder="e.g., 0x123 or 291"
+                                />
+                            </div>
+                            <div className="form-group">
+                                <label>Data Bytes (comma-separated, max 8 bytes)</label>
+                                <input 
+                                    type="text" 
+                                    value={frameData} 
+                                    onChange={(e) => setFrameData(e.target.value)}
+                                    placeholder="e.g., 11,22,33,44,55,66,77,88"
+                                />
+                            </div>
+                            <div className="btn-group">
+                                <button 
+                                    className="btn btn-success" 
+                                    onClick={handleSend}
+                                    disabled={!status?.connected}
+                                >
+                                    Send Frame
+                                </button>
+                            </div>
+                            <div className="status-box" style={{marginTop: 20}}>
+                                <div style={{display: 'flex', alignItems: 'center', marginBottom: 10}}>
+                                    <span className={`status-indicator ${status?.connected ? 'status-connected' : 'status-disconnected'}`}></span>
+                                    <strong>
+                                        {status?.connected ? 'Connected' : 'Disconnected'}
+                                    </strong>
+                                </div>
+                                <div style={{fontSize: '12px', color: '#999'}}>
+                                    Available: {status?.available ? 'Yes' : 'No'}<br/>
+                                    Channel: {status?.channel || 'None'}<br/>
+                                    Bitrate: {status?.bitrate || 'None'}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Receive Messages Card */}
+                        <div className="pcan-card full-width">
+                            <h2>📥 Received CAN Messages</h2>
+                            <div className="btn-group">
+                                <button 
+                                    className="btn btn-primary" 
+                                    onClick={handleRead}
+                                    disabled={!status?.connected}
+                                >
+                                    Read Messages
+                                </button>
+                                <button 
+                                    className={`btn ${autoRead ? 'btn-danger' : 'btn-success'}`}
+                                    onClick={() => setAutoRead(!autoRead)}
+                                    disabled={!status?.connected}
+                                >
+                                    {autoRead ? 'Stop Auto-Read' : 'Start Auto-Read'}
+                                </button>
+                                <button className="btn btn-secondary" onClick={clearMessages}>
+                                    Clear
+                                </button>
+                                <span style={{color: '#f0f0f0', alignSelf: 'center', marginLeft: 'auto'}}>
+                                    Messages: {messages.length}
+                                </span>
+                            </div>
+                            <div className="messages-container">
+                                {messages.length === 0 ? (
+                                    <div style={{color: '#999', textAlign: 'center', padding: 20}}>
+                                        No messages received yet
+                                    </div>
+                                ) : (
+                                    messages.map((msg, idx) => (
+                                        <div key={idx} className="message-item">
+                                            <div className="message-header">
+                                                ID: 0x{msg.id.toString(16).toUpperCase().padStart(3, '0')} 
+                                                ({msg.id}) | Length: {msg.len} | Type: {msg.type}
+                                            </div>
+                                            <div className="message-data">
+                                                Data: [{msg.data.map(b => '0x' + b.toString(16).toUpperCase().padStart(2, '0')).join(', ')}]
+                                            </div>
+                                            <div style={{fontSize: '10px', color: '#666', marginTop: 5}}>
+                                                Time: {msg.timestamp.millis}ms + {msg.timestamp.micros}µs
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<PCANConfig />);
+    </script>
+</body>
+</html>
